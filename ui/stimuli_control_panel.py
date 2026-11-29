@@ -1,334 +1,339 @@
-from PyQt5.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QLabel, QWidget, QSizePolicy, QShortcut
-from PyQt5.QtCore import  pyqtSignal, Qt
-from PyQt5.QtGui import QKeySequence
-
-import json
+﻿"""Run experiment scripts and coordinate their lifetime with NVX recording."""
 import os
-import subprocess
+from pathlib import Path
+import re
+import sys
+import time
 
-from utils.ui_helpers import create_button, create_spin_box, create_check_box, create_combo_box, create_shortcut, create_lineedit
-from utils.layout_utils import create_hbox, create_vbox
+from PyQt5.QtCore import QProcess, QProcessEnvironment, QTimer, pyqtSignal
+from PyQt5.QtWidgets import (
+    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QFileDialog, QMessageBox,
+)
 
-from .video_player import StimuliPresentation_one_by_one
 
-PLAY_LABEL = "▶"
-STOP_LABEL = "⏸"
+# (button identity, caption, settings field, filename suffix, record NVX)
+STEPS = [
+    ("eyes", "откр-закр глаза", "eyes_script", "op_cl_eyes", True),
+    ("fullamp", "полная амплитуда", "fullamp_script", "fullamp", True),
+    ("reduction1", "уменьшение 1", "ampreduction_script", "ampreduction", True),
+    ("survey1", "опросник 1", "survey_script", "survey", False),
+    *[(f"reduction{n}", f"уменьшение {n}", "ampreduction_script", "ampreduction", True)
+      for n in range(2, 7)],
+    ("survey2", "опросник 2", "survey_script", "survey", False),
+]
+FILE_PATTERN = re.compile(r"^(\d+)_(?:op_cl_eyes|fullamp|ampreduction|survey)\.hdf$", re.IGNORECASE)
 
- # ▶  ⏸
 
 class StimuliControlPanel(QFrame):
-    """ --- UI для контроля за стимулами --- """
-
-    stimuliPresentation = pyqtSignal(bool)      # -> stimuli presentation is on
-    stimuliEnded = pyqtSignal()
+    busyChanged = pyqtSignal(bool)
 
     def __init__(self, settings, resonance, parent=None):
         super().__init__(parent)
-        self.parent = parent
-        # self.setObjectName("settings_panel")    # для привязки стиля
-        self.setMinimumWidth(200)
-
-        self.resonance = resonance
-        self._service = self.resonance.getService("nvx136")     # Берем сервис
-
-        self.settings = settings.stimuli_settings                     
-
-        self._init_state()
-        self._setup_ui()
-        self._setup_layout()
-        self._setup_connections()
-
-    def _init_state(self):
-        self._restart_stimuli = False
-        self._player_window = None
+        self.app_settings = settings
+        self.settings = settings.stimuli_settings
+        self._service = resonance.getService(settings.data_source)
+        self._process = None
+        self._active_step = None
         self._record_on = False
+        self._record_path = None
+        self._pending_save = None
+        self._numbers = {}
+        self._output = ""
+        self._cancelled = False
+        self._closing = False
+        self.setMinimumWidth(245)
+        self.setMaximumWidth(300)
+        self.setStyleSheet('''
+            QPushButton[experimentStep="true"] {
+                border: 2px solid #a5adb7; border-radius: 5px;
+                padding: 7px 10px; text-align: left;
+            }
+            QPushButton[stepState="running"] { border: 2px solid #d39716; }
+            QPushButton[stepState="saved"] { border: 2px solid #249447; }
+            QPushButton[stepState="error"] { border: 2px solid #bd3d3d; }
+        ''')
+        self._setup_ui()
+        self._save_timer = QTimer(self)
+        self._save_timer.setInterval(200)
+        self._save_timer.timeout.connect(self._check_saved_file)
 
-    # =======================
-    # =====     UI      =====
-    # =======================
     def _setup_ui(self):
-        
-        self._settings_panel = QFrame(self)
-        
-        self.line_edit_folder = create_lineedit(parent=self, w=200)
-        self.line_edit_folder.setText(self.settings.folder)
-
-        self.line_edit_filename = create_lineedit(parent=self)
-        self.line_edit_filename.setText(self.settings.filename)
-
-        self.button_nvx_record = create_button(text='Начать запись', disabled=False, parent=self, w=100)
-        self.button_stimuli = create_button(text='Открыть стимулы', disabled=False, parent=self, w=100)
-
-        self.spin_box_monitor = create_spin_box(1, 3, self.settings.monitor, parent=self)
-        self.check_box_stimuli_record = create_check_box(self.settings.record, 'Запись NVX', parent=self)
-        
-        # self.button_stimuli_pause = create_button(text=PLAY_LABEL, disabled=True, parent=self)
-
-        # self.combo_box_stimuli = create_combo_box(self.settings.stimuli, curr_item_idx=self.settings.stimuli_curr, parent=self)
-        # self.spin_box_stimuli_n = create_spin_box(0, 100, self.settings.stimuli_n, parent=self)
-        # self.check_box_stimuli_inf = create_check_box(self.settings.stimuli_inf, '∞', parent=self)
-
-
-        # self.combo_box_feedback_mode = create_combo_box(self.settings.feedback_mode, curr_item_idx=self.settings.feedback_mode_curr, parent=self)
-        # self.spin_box_feedback_n = create_spin_box(0, 30, self.settings.feedback_n, parent=self)
-        # delay_limit = self.settings.delay_limit
-        # self.spin_box_limit1 = create_spin_box(0, 1000, delay_limit[0], parent=self)
-        # self.spin_box_limit2 = create_spin_box(0, 1000, delay_limit[1], parent=self)
-        # self.spin_box_limit3 = create_spin_box(0, 1000, delay_limit[2], parent=self)
-
-        # self.label_stimuli_idx = QLabel("", self)
-        # self.label_stimuli_idx.setObjectName("label_stimulus_idx")
-
-    # =======================
-    # =====   LAYOUT    =====
-    # =======================
-    def _setup_layout(self):        
-        
-        layout_record = create_hbox([self.line_edit_folder])
-        layout_filename = create_hbox([self.line_edit_filename])
-        layout_stimuli = create_hbox([self.button_stimuli, self.check_box_stimuli_record])
-        # layout_stimuli = create_hbox([self.combo_box_stimuli, QLabel("N:", self), self.spin_box_stimuli_n, QLabel("или", self), self.check_box_stimuli_inf])
-
-        layout_monitor = create_hbox([QLabel("монитор", self), self.spin_box_monitor])
-        layout_nvx_record = create_hbox([self.button_nvx_record])
-
-        # layout_feedback_mode = create_hbox([QLabel("Режим ОС", self), self.combo_box_feedback_mode])
-        # layout_feedback_n = create_hbox([QLabel("N эпох", self), self.spin_box_feedback_n])
-        # layout_delay_limit1 = create_hbox([QLabel("поньк #1:", self), self.spin_box_limit1, QLabel("мс", self)])
-        # layout_delay_limit2 = create_hbox([QLabel("поньк #2:", self), self.spin_box_limit2, QLabel("мс", self)])
-        # layout_delay_limit3 = create_hbox([QLabel("поньк #3:", self), self.spin_box_limit3, QLabel("мс", self)])
-        
         layout = QVBoxLayout(self)
-        layout.addLayout(layout_record)
-        layout.addLayout(layout_filename)
-        layout.addLayout(layout_nvx_record)
-        layout.addLayout(layout_stimuli)
-        # layout.addLayout(layout_stimuli)
-        layout.addLayout(layout_monitor)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(QLabel("Папка для сохранения", self))
+        folder_row = QHBoxLayout()
+        self.line_edit_folder = QLineEdit(self.settings.folder, self)
+        self.button_folder = QPushButton("…", self)
+        self.button_folder.setFixedWidth(32)
+        self.button_folder.setToolTip("Выбрать папку")
+        self.button_folder.clicked.connect(self._choose_folder)
+        folder_row.addWidget(self.line_edit_folder)
+        folder_row.addWidget(self.button_folder)
+        layout.addLayout(folder_row)
+        layout.addWidget(QLabel("Название файла", self))
+        self.line_edit_filename = QLineEdit(self.settings.filename, self)
+        layout.addWidget(self.line_edit_filename)
+        self.line_edit_folder.textChanged.connect(self._folder_changed)
+        self.line_edit_filename.textChanged.connect(self._filename_changed)
+        self.button_nvx_record = QPushButton("Начать запись вручную", self)
+        self.button_nvx_record.clicked.connect(self._toggle_manual_recording)
+        layout.addWidget(self.button_nvx_record)
+        layout.addSpacing(10)
+        layout.addWidget(QLabel("Последовательность стимулов", self))
+        self.step_buttons = {}
+        for step in STEPS:
+            key, caption, field, suffix, record = step
+            button = QPushButton(caption, self)
+            button.setProperty("experimentStep", True)
+            button.setProperty("stepState", "idle")
+            button.setToolTip(f"Скрипт: {field}\n" + ("С записью NVX" if record else "Без записи NVX"))
+            button.clicked.connect(lambda checked=False, item=step: self._start_step(item))
+            self.step_buttons[key] = button
+            layout.addWidget(button)
+        self.button_stop = QPushButton("Остановить стимул", self)
+        self.button_stop.setEnabled(False)
+        self.button_stop.clicked.connect(self._stop_script)
+        layout.addWidget(self.button_stop)
+        self.label_status = QLabel("Готово к запуску", self)
+        self.label_status.setWordWrap(True)
+        self.label_status.setMinimumHeight(48)
+        layout.addWidget(self.label_status)
+        layout.addWidget(QLabel("Зелёная рамка — файл записан", self))
+        layout.addStretch()
 
-        # layout.addWidget(self.label_stimuli_idx)
-        # layout.addLayout(layout_feedback_mode)
-        # layout.addLayout(layout_feedback_n)
-        # layout.addLayout(layout_delay_limit1)
-        # layout.addLayout(layout_delay_limit2)
-        # layout.addLayout(layout_delay_limit3)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    def _folder_changed(self, value):
+        self.settings.folder = value
+        for button in self.step_buttons.values():
+            self._set_button_state(button, "idle")
 
-    # =======================
-    # =====   Сигналы    ====
-    # =======================
-    def _setup_connections(self):
-        self.button_stimuli.clicked.connect(self._on_stimuli_start_click)                      # Открыть окно для показа стимулов
-        # self.button_stimuli_pause.clicked.connect(self._on_pause_stimuli_button_click)
-        self.button_nvx_record.clicked.connect(self._on_nvx_record_start_click)
+    def _filename_changed(self, value):
+        self.settings.filename = value
 
-    
-    # def _update_connections(self):
-    #     """установление связей после открытия окна с презентацией стимулов"""
-    #     self._player_window.stimuliStarted.connect(self._on_start_stimuli)
-    #     self._player_window.stimuliPaused.connect(self._change_button_pause_stimuli_text)
-    #     self._player_window.stimuliFinished.connect(self._on_finish_stimuli)    
+    def _choose_folder(self):
+        folder = QFileDialog.getExistingDirectory(
+            self, "Папка для сохранения файлов", str(self.app_settings.resolve_path(self.settings.folder)))
+        if folder:
+            self.line_edit_folder.setText(folder)
 
-    #     self._player_window.currIdxChanged.connect(self._on_stimuli_idx_changed)
-    #     self._player_window.stimulus.connect(self._on_stimuli_order_changed)
+    @staticmethod
+    def _set_button_state(button, state):
+        button.setProperty("stepState", state)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
 
-    #     self._player_window.volumeChanged.connect(self._on_player_volume_changed)
-    #     self._player_window.playerIsMuted.connect(self._on_player_muted)
+    def _set_busy(self, busy):
+        for button in self.step_buttons.values():
+            button.setEnabled(not busy)
+        self.line_edit_folder.setEnabled(not busy)
+        self.line_edit_filename.setEnabled(not busy)
+        self.button_folder.setEnabled(not busy)
+        self.button_nvx_record.setEnabled(not busy or (self._record_on and self._process is None))
+        self.button_stop.setEnabled(self._process is not None)
+        self.busyChanged.emit(busy)
 
-    #     self._player_window.stimuliEnded.connect(lambda: self.stimuliEnded.emit())
+    def _folder(self):
+        if not self.line_edit_folder.text().strip():
+            raise ValueError("Выберите папку для сохранения файлов.")
+        folder = self.app_settings.resolve_path(self.line_edit_folder.text().strip())
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
 
-    # =======================
-    # =====   Логика    =====
-    # =======================
+    def _next_filename(self, folder, suffix):
+        numbers = [int(match.group(1)) for path in folder.iterdir()
+                   if path.is_file() and (match := FILE_PATTERN.fullmatch(path.name))]
+        number = max([0, self._numbers.get(folder, 0), *numbers]) + 1
+        return number, folder / f"{number:02d}_{suffix}.hdf"
 
-    
-    def _start_nvx(self, filename):
-        self._service.sendTransition('start', stream="eeg", filename=filename)
-    
-    def _stop_nvx(self):
-        self._service.sendTransition('stop')
-    
-    def _on_nvx_record_start_click(self):
+    def _start_recording(self, path):
+        if path.exists():
+            raise FileExistsError(f"Файл уже существует: {path}")
+        self._service.sendTransition('start', stream="eeg", filename=str(path))
+        self._record_path = path
+        self._record_on = True
+        self.button_nvx_record.setText("Закончить запись")
+
+    def _stop_recording(self):
         if self._record_on:
-            self._stop_nvx()
+            self._service.sendTransition('stop')
             self._record_on = False
-            self.button_nvx_record.setText("Начать запись")
+            self.button_nvx_record.setText("Начать запись вручную")
+
+    def _start_step(self, step):
+        if self._process is not None or self._record_on or self._pending_save:
+            return
+        key, caption, field, suffix, record = step
+        try:
+            script_value = getattr(self.settings, field).strip()
+            if not script_value:
+                raise ValueError(f"Укажите путь {field} в settings/experiment.json.")
+            script = self.app_settings.resolve_path(script_value)
+            if not script.is_file():
+                raise FileNotFoundError(f"Скрипт не найден: {script}")
+            folder = self._folder()
+            number, path = self._next_filename(folder, suffix)
+            executable = (str(self.app_settings.resolve_path(self.settings.python_executable))
+                          if self.settings.python_executable else sys.executable)
+            if not Path(executable).is_file():
+                raise FileNotFoundError(f"Python не найден: {executable}")
+            if record:
+                self._start_recording(path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._show_error(str(exc))
+            return
+        self.line_edit_filename.setText(path.name)
+        self._active_step = step
+        self._record_path = path
+        self._cancelled = False
+        self._output = ""
+        self._set_button_state(self.step_buttons[key], "running")
+        self.label_status.setText(f"Запуск: {caption}\n{path.name}")
+        process = QProcess(self)
+        self._process = process
+        process.setWorkingDirectory(str(script.parent))
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("TITR_OUTPUT_FILE", str(path))
+        environment.insert("TITR_OUTPUT_FOLDER", str(folder))
+        environment.insert("TITR_STEP", key)
+        environment.insert("TITR_FS", str(self.app_settings.Fs))
+        process.setProcessEnvironment(environment)
+        process.setProcessChannelMode(QProcess.MergedChannels)
+        process.readyReadStandardOutput.connect(self._read_output)
+        process.started.connect(lambda: self._script_started(folder, number, caption, record))
+        process.errorOccurred.connect(self._process_error)
+        process.finished.connect(self._script_finished)
+        self._set_busy(True)
+        process.start(executable, [str(script)])
+
+    def _script_started(self, folder, number, caption, record):
+        self._numbers[folder] = number
+        self.label_status.setText(f"{'Идёт запись' if record else 'Запущен'}: {caption}\n{self._record_path.name}")
+
+    def _read_output(self):
+        if self._process is not None:
+            self._output = (self._output + bytes(self._process.readAllStandardOutput()).decode(
+                'utf-8', errors='replace'))[-16000:]
+
+    def _process_error(self, error):
+        if error == QProcess.FailedToStart:
+            self._finish_process(False, f"Не удалось запустить Python: {self._process.errorString()}")
+
+    def _script_finished(self, exit_code, exit_status):
+        self._read_output()
+        success = exit_code == 0 and exit_status == QProcess.NormalExit and not self._cancelled
+        message = "Стимул остановлен" if self._cancelled else f"Скрипт завершился с ошибкой (код {exit_code}).\n{self._output[-2000:]}"
+        self._finish_process(success, message)
+
+    def _finish_process(self, success, error_message):
+        process = self._process
+        self._process = None
+        if process is not None:
+            process.deleteLater()
+        try:
+            self._stop_recording()
+        except Exception as exc:
+            # Do not unlock controls while the recorder may still be running.
+            self._set_busy(True)
+            self._show_error(f"Не удалось остановить запись: {exc}")
+            return
+        step = self._active_step
+        self._active_step = None
+        if step is None:
+            return
+        button = self.step_buttons[step[0]]
+        if not success:
+            self._set_button_state(button, "error")
+            self.label_status.setText(error_message)
+            self._set_busy(False)
+            if not self._closing and not self._cancelled:
+                self._show_error(error_message)
+        elif step[4] or self._record_path.exists():
+            self._wait_for_file(self._record_path, button)
         else:
-            folder = self.line_edit_folder.text()
-            filename = self.line_edit_filename.text()
-            full_path = os.path.join(folder, filename)
-            if os.path.exists(full_path):
-                full_path = full_path[:-4] +"-$$$.hdf5"
-            print(full_path)
-            self._start_nvx(full_path)
-            self._record_on = True
-            self.button_nvx_record.setText("Закончить запись")
-            
+            self._set_button_state(button, "idle")
+            self.label_status.setText("Опросник завершён (без записи NVX)")
+            self._set_busy(False)
 
-    def _on_stimuli_start_click(self):
-        cwd = os.path.dirname(self.settings.stimuli_bat) # cwd = папка с батником
-        subprocess.Popen([self.settings.stimuli_bat], cwd=cwd)
+    def _wait_for_file(self, path, button=None):
+        self._pending_save = (path, button, time.monotonic() + 10)
+        self.label_status.setText(f"Ожидание сохранения: {path.name}")
+        self._set_busy(True)
+        self._save_timer.start()
+        self._check_saved_file()
 
-        if self.check_box_stimuli_record.checkState():
-            self._on_nvx_record_start_click()
-    
+    def _check_saved_file(self):
+        if self._pending_save is None:
+            return
+        path, button, deadline = self._pending_save
+        try:
+            saved = path.is_file() and path.stat().st_size > 0
+        except OSError:
+            saved = False
+        if saved or time.monotonic() >= deadline:
+            self._save_timer.stop()
+            self._pending_save = None
+            if button is not None:
+                self._set_button_state(button, "saved" if saved else "error")
+                if saved:
+                    button.setToolTip(f"Файл записан: {path}")
+            self.label_status.setText(f"Файл записан: {path.name}" if saved else
+                                      f"Файл не появился: {path.name}. Проверьте запись в Resonance.")
+            self._set_busy(False)
 
-    # def _on_stimuli_button_click(self):
-    #     # если стимул-презентейшн уже открыт -> хотим закрыть
-    #     pw = getattr(self, "_player_window", None)
-    #     if isinstance(pw, QWidget) and not pw.isHidden() and not self._restart_stimuli:
-    #         self.button_stimuli.setText("Открыть окно")               # опять можно начать презентацию
-    #         self._player_window.finish()            # like Escape
-                                         
-    #     # если не открыт -> хотим начать презентацию и возможно запись nvx
-    #     else:
-    #         if not self._restart_stimuli:   # если первый запуск окна с показом стимулов
-    #             self._player_window = StimuliPresentation_one_by_one(self.settings)
-    #             self._player_window.show()
-    #             self._player_window.raise_()
+    def _stop_script(self):
+        process = self._process
+        if process is not None:
+            self._cancelled = True
+            self.button_stop.setEnabled(False)
+            process.terminate()
+            QTimer.singleShot(1500, lambda: self._kill_if_running(process))
 
-    #             self._update_connections()      # устанавливаем связи с новым окном
+    def _kill_if_running(self, process):
+        if self._process is process and process.state() != QProcess.NotRunning:
+            process.kill()
 
-    #         self.button_stimuli_pause.setEnabled(True)              # кнопка пауза доступна
-    #         self.button_stimuli_pause.setText(PLAY_LABEL)
-    #         self.button_stimuli.setText("Закрыть окно")                # меняем надпись на кнопке "старт"
+    def _toggle_manual_recording(self):
+        try:
+            if self._record_on:
+                self._stop_recording()
+                if self._active_step is not None:
+                    button = self.step_buttons[self._active_step[0]]
+                    self._active_step = None
+                else:
+                    button = None
+                self._wait_for_file(self._record_path, button)
+            else:
+                folder = self._folder()
+                name = self.line_edit_filename.text().strip()
+                if (not name or name in ('.', '..') or
+                        any(char in name for char in '\\/:*?"<>|') or Path(name).is_absolute()):
+                    raise ValueError("Введите имя файла без пути к папке.")
+                self._start_recording(folder / name)
+                self.label_status.setText(f"Идёт запись: {name}")
+                self._set_busy(True)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._show_error(str(exc))
 
-    #         self._restart_stimuli = False                           
-    
-    # # == show delay === 
-    # def show_delay(self, delay):
-    #     self._player_window.show_feedback(delay)
+    def _show_error(self, message):
+        self.label_status.setText(message.splitlines()[0])
+        self.label_status.setToolTip(message)
+        QMessageBox.warning(self, "Запуск и запись", message)
 
-    # # === изменения состояния кнопок === 
-    # def _change_button_pause_stimuli_text(self):
-    #     status = PLAY_LABEL if self._player_window.is_paused else STOP_LABEL
-    #     self.button_stimuli_pause.setText(status)
-
-    # def _on_pause_stimuli_button_click(self):
-    #     pw = getattr(self, "_player_window", None)
-    #     if isinstance(pw, QWidget):
-    #         self._player_window.pause_video()
-    #         self._change_button_pause_stimuli_text()
-       
-    # def _on_restart_stimuli_presentation(self):
-
-    #     self._restart_stimuli = True
-    #     self._on_stimuli_button_click()
-
-    # def _on_finish_stimuli(self):
-    #     # запись nvx136
-    #     if self.check_box_stimuli_record.isChecked():
-    #         self.stimuliPresentation.emit(False)
-
-    #     # self.check_box_stimuli_record.setEnabled(True) # разрешить возможность поменять статус записи nvx
-
-    #     self.label_stimuli_idx.setText(f"")
-    #     self.button_stimuli_pause.setText(PLAY_LABEL)
-
-    
-    # def _on_start_stimuli(self):
-    #     # запись nvx136
-    #     if self.check_box_stimuli_record.isChecked():
-    #         self.stimuliPresentation.emit(True)
-
-    #     # self.check_box_stimuli_record.setDisabled(True) # сделать недоступной возможность поменять статус записи nvx
-
-    #     self.button_stimuli_pause.setText(STOP_LABEL)
-    
-    # # === отметки о текущем стимуле === 
-    # def _on_stimuli_idx_changed(self, idx):
-    #     self.label_stimuli_idx.setText(f"#{idx}")
-
-    # def _on_stimuli_order_changed(self, filename):
-    #     message = {"stimulus": filename}
-    #     self.output_stream(json.dumps(message))
-
-    
-    # # === изменения звука === 
-    # def _on_player_volume_changed(self, value):
-    #     """изменения от горячих клавиш стрелок вверх-вниз"""
-    #     self.stimuli_volume_slider.slider.setValue(value)
-    
-    # def _on_player_muted(self):
-    #     cur_volume = self.stimuli_volume_slider.slider.value()
-    #     volume = self._player_window.get_last_volume() if cur_volume == 0 else 0
-    #     self.stimuli_volume_slider.slider.setValue(volume)
-
-    # def _on_change_stimuli_volume(self, value):
-    #     """изменения от положения слайдера"""
-    #     # если открыто окно со стимулами, поменять там громкость !!! не работает :( !!!
-    #     pw = getattr(self, "_player_window", None)
-    #     if isinstance(pw, QWidget) and not pw.isHidden():
-    #         self._player_window.update_volume(value)
-    
-    # def _on_change_noise_volume(self, value):
-    #     """изменения от положения слайдера"""
-    #     # если открыто окно со стимулами, поменять там громкость !!! не работает :( !!!
-    #     self._audio_player.set_volume(value)
-    
-    # # -- for
-    # def _up_noise_volume(self):
-    #     new_value = min(100, self._audio_player.volume + 5)
-    #     self.noise_volume_slider.setValue(new_value)
-    #     self._on_change_noise_volume(new_value)
-    
-    # def _down_noise_volume(self):
-    #     new_value = max(0, self._audio_player.volume - 5)
-    #     self.noise_volume_slider.setValue(new_value)
-    #     self._on_change_noise_volume(new_value)
-    
-    # def _up_stimuli_volume(self):
-    #     new_value = min(100, self._player_window.get_last_volume() + 5)
-    #     self.stimuli_volume_slider.setValue(new_value)
-    #     self._on_change_stimuli_volume(new_value)
-    
-    # def _down_stimuli_volume(self):
-    #     new_value = max(0, self._player_window.get_last_volume() - 5)
-    #     self.stimuli_volume_slider.setValue(new_value)
-    #     self._on_change_stimuli_volume(new_value)
-
-
-    # # === получение последовательности стимулов === 
-    # def _get_sequence(self, seq_name):
-    #     if not seq_name:
-    #             return
-    #     try:
-    #         with open(self.settings.stimuli_filename, "r", encoding="utf-8") as f:
-    #             data = json.load(f)
-    #     except (FileNotFoundError, json.JSONDecodeError):
-    #         data = {}
-
-    #     return data.get(seq_name)
-
-    # def _update_combo_box_stimuli(self):
-    #     self.combo_box_stimuli.clear()
-    #     try:
-    #         with open(self.settings.stimuli_filename, "r", encoding="utf-8") as f:
-    #             data = json.load(f)
-    #             if isinstance(data, dict):
-    #                 self.combo_box_stimuli.addItems(data.keys())
-    #     except (FileNotFoundError, json.JSONDecodeError):
-    #         print("файл пока пустой")
-        
-    # def _finilize(self):
-    #     # self._update_combo_box_stimuli()
-    #     print('that is it')
-    
-
-    # === events ===
-
-    # def keyPressEvent(self, event):
-    #     if event.key() == Qt.Key_Up+Qt.Key_N:                  # -- volume up
-    #         new_value = min(100, self._audio_player.volume + 5)
-    #         self._on_change_noise_volume(new_value)   
-        
-    #     # elif event.key() == Qt.Key_Down:                # -- volume down
-    #     #     new_value = max(0, self._volume - 1)
-    #     #     self.update_volume(new_value)
-
-    #     # elif event.key() == Qt.Key_M:                   # -- mute
-    #     #     self._player.audio_toggle_mute()
-    #     #     self.playerIsMuted.emit()
-
-    #     else:
-    #         super().keyPressEvent(event)
+    def shutdown(self):
+        self._closing = True
+        if self._process is not None:
+            self._cancelled = True
+            process = self._process
+            process.terminate()
+            if not process.waitForFinished(1500):
+                process.kill()
+                process.waitForFinished(1000)
+        try:
+            self._stop_recording()
+        except Exception as exc:
+            self._closing = False
+            self._show_error(f"Не удалось остановить запись: {exc}")
+            return False
+        self._save_timer.stop()
+        return True

@@ -1,5 +1,9 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import List
+import json
+from pathlib import Path
+
+CONFIG_PATH = Path(__file__).with_name("experiment.json")
 
 @dataclass
 class StimuliSettings:
@@ -27,15 +31,19 @@ class StimuliSettings:
     filename: str = r"test.hdf"
     folder: str = r"R:\projects_TITR_Q\data\exp"
     stimuli_bat: str = r"R:\projects_TITR_Q\stimuli.bat"
+    eyes_script: str = ""
+    fullamp_script: str = ""
+    ampreduction_script: str = ""
+    survey_script: str = ""
+    python_executable: str = ""
 
 @dataclass
 class PlotSettings:
     ymax: int = 10
     ymin: int = 0
     scale_offset: int = 0
-    scale_factor1: int = -3
-    scale_factor2: int = -6
-    scale_factor3: int = -10
+    scale_factor1: int = -6
+    scale_factor2: int = -8
     time_range_ms: int = 4000  # ms    
 
 @dataclass
@@ -80,4 +88,52 @@ class Settings:
 
     activate_bat: bool = True
     bat_file: str = r"R:\aaaRESONANCE_2024_10_25\resonance_control.bat"
-    
+
+    @classmethod
+    def load(cls, path=CONFIG_PATH):
+        settings = cls()
+        settings._config_path = Path(path).resolve()
+        if settings._config_path.exists():
+            values = json.loads(settings._config_path.read_text(encoding="utf-8-sig"))
+            settings.Fs = int(values.get("Fs", settings.Fs))
+            for section in ("stimuli_settings", "processing_settings"):
+                target = getattr(settings, section)
+                for key, value in values.get(section, {}).items():
+                    if key in target.__dataclass_fields__:
+                        setattr(target, key, value)
+        settings.validate_filters()
+        return settings
+
+    def validate_filters(self):
+        s = self.processing_settings
+        nyquist = self.Fs / 2
+        if self.Fs < 1:
+            raise ValueError("Частота дискретизации должна быть положительной.")
+        if s.do_notch and not 0 < s.notch_fr < nyquist:
+            raise ValueError("Частота notch должна быть меньше половины частоты дискретизации.")
+        if s.do_highpass and not 0 < s.freq_low < nyquist:
+            raise ValueError("Нижняя частота фильтра должна быть между 0 и Fs/2.")
+        if s.do_lowpass and not 0 < s.freq_high < nyquist:
+            raise ValueError("Верхняя частота фильтра должна быть между 0 и Fs/2.")
+        if s.do_lowpass and s.do_highpass and s.freq_low >= s.freq_high:
+            raise ValueError("Нижняя частота фильтра должна быть меньше верхней.")
+
+    def resolve_path(self, value):
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = getattr(self, "_config_path", CONFIG_PATH).parent / path
+        return path.resolve()
+
+    def save_runtime(self):
+        """Keep script paths and other hand-edited settings intact."""
+        path = getattr(self, "_config_path", CONFIG_PATH)
+        values = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+        values["Fs"] = self.Fs
+        values["processing_settings"] = asdict(self.processing_settings)
+        stimuli = values.setdefault("stimuli_settings", {})
+        stimuli.update(folder=self.stimuli_settings.folder,
+                       filename=self.stimuli_settings.filename)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(values, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)

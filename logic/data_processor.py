@@ -70,6 +70,18 @@ class DataProcessor(QObject):
         self.logger.close()
         self.logger = ExperimentLogger(self.settings.stimuli_settings.filename)
 
+    def reset_timebase(self):
+        """Rebuild buffers and filter state after changing Fs or the visible interval."""
+        maxlen = max(1, int(self.settings.plot_settings.time_range_ms * self.settings.Fs / 1000))
+        self._coef = 1000 / self.settings.Fs
+        self.ts = deque(np.arange(maxlen) * self._coef, maxlen=maxlen)
+        self.emg = deque([np.nan] * maxlen, maxlen=maxlen)
+        self.trigger = deque([np.nan] * maxlen, maxlen=maxlen)
+        self.timestamp = 0
+        self._trigger = None
+        self.create_filters()
+        self.newDataProcessed.emit()
+
     @pyqtSlot(object, float)
     def add_pack(self, pack, ts):
         """
@@ -100,7 +112,7 @@ class DataProcessor(QObject):
             baseline = x[:self._ms_to_sample(s.baseline_ms)]
             threshold = np.mean(baseline) + s.n_sd * np.std(baseline)
         else:
-            threshold = s.threshold * (10 ** self.settings.plot_settings.scale_factor)
+            threshold = s.threshold * (10 ** self.settings.plot_settings.scale_factor2)
         return threshold
     
     # === ponk detection ===
@@ -236,6 +248,8 @@ class DataProcessor(QObject):
     # === filters creation === 
     def create_notch(self):
         s = self.settings.processing_settings
+        if not s.do_notch:
+            return
 
         Q = s.notch_fr / s.notch_width
         b_notch, a_notch = iirnotch(s.notch_fr, Q, fs=self.settings.Fs)

@@ -28,6 +28,7 @@ class ExperimentLogger:
         
         # Создаем файл
         filename = os.path.join(r"data/tests", filename)
+        os.makedirs(os.path.dirname(filename), exist_ok=True)
         file_exists = os.path.isfile(filename)
         self.file = open(filename, 'a', newline='', encoding='utf-8')
         self.writer = csv.DictWriter(self.file, fieldnames=self.fieldnames)

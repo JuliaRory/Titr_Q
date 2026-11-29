@@ -23,7 +23,7 @@ class OnlineGraph(QFrame):
         scale_factor = self._get_scale_factor()
 
         pen = pg.mkPen(color=(255, 255, 255))               # set white color for a curve 
-        max_width, max_height = 500, 100 
+        max_width, max_height = 320, 220
 
         self.figure = pg.PlotWidget(self)     # list с виджетами для графиков миограмм
         self.line = self.figure.plot(y=self.data_processor.emg, x=self.data_processor.ts)    # отображение "ничего" на месте сигнала миограммы
@@ -48,8 +48,9 @@ class OnlineGraph(QFrame):
 
     def set_graph_title(self):
         
-        scale_factor = self._get_scale_factor()
-        title = "EMG -- scale: " + str(scale_factor)
+        exponent = getattr(self.settings, f"scale_factor{self.n}")
+        signal = "TKEO(EMG)" if self.data_processor.settings.processing_settings.tkeo else "EMG"
+        title = f"{signal} — масштаб: 10<sup>{exponent}</sup>"
         self.figure.setTitle(title)
 
     def _setup_layout(self):
@@ -64,8 +65,6 @@ class OnlineGraph(QFrame):
             scale_factor = 10 ** self.settings.scale_factor1
         elif self.n == 2:
             scale_factor = 10 ** self.settings.scale_factor2
-        else:
-            scale_factor = 10 ** self.settings.scale_factor3
         return scale_factor 
     
     def update_plot(self):
@@ -111,7 +110,7 @@ class OnlineGraph(QFrame):
     
     def update_yrange(self):
         scale_factor = self._get_scale_factor()
-        ymin = self.settings.ymin * scale_factor
-        ymax = self.settings.ymax * scale_factor
+        ymin = (self.settings.ymin + self.settings.scale_offset) * scale_factor
+        ymax = (self.settings.ymax + self.settings.scale_offset) * scale_factor
         self.figure.setYRange(ymin, ymax)
     

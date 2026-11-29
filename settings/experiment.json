@@ -1,0 +1,12 @@
+{
+  "Fs": 1000,
+  "stimuli_settings": {
+    "folder": "../data",
+    "filename": "test.hdf",
+    "python_executable": "",
+    "eyes_script": "",
+    "fullamp_script": "",
+    "ampreduction_script": "",
+    "survey_script": ""
+  }
+}

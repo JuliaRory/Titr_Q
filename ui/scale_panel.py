@@ -30,7 +30,9 @@ class ScalePanel(QFrame):
         s = self.settings.plot_settings
         self.spin_box_scale1 = create_spin_box(-20, 20, s.scale_factor1, parent=self)
         self.spin_box_scale2 = create_spin_box(-20, 20, s.scale_factor2, parent=self)
-        self.spin_box_scale3 = create_spin_box(-20, 20, s.scale_factor3, parent=self)
+        self.spin_box_sampling_rate = create_spin_box(1, 1000000, self.settings.Fs, parent=self)
+        self.spin_box_sampling_rate.setKeyboardTracking(False)
+        self.spin_box_sampling_rate.setToolTip("Частота входного потока; должна совпадать с настройкой устройства.")
 
         self.spin_box_max_value = create_spin_box(-100, 100, s.ymax, parent=self)
         self.spin_box_min_value = create_spin_box(-100, 100, s.ymin, parent=self)
@@ -43,7 +45,8 @@ class ScalePanel(QFrame):
     def _setup_layout(self):
         
         layout = QVBoxLayout(self)
-        layout.addLayout(create_hbox([QLabel("Scale factor:"), self.spin_box_scale1, self.spin_box_scale2, self.spin_box_scale3]))
+        layout.addLayout(create_hbox([QLabel("Масштаб 10^:"), self.spin_box_scale1, self.spin_box_scale2]))
+        layout.addLayout(create_hbox([QLabel("Дискретизация:"), self.spin_box_sampling_rate, QLabel("Гц")]))
         layout.addLayout(create_hbox([QLabel("y offset:"), self.spin_box_scale_offset]))
         layout.addLayout(create_hbox([QLabel("ymin:"), self.spin_box_min_value, QLabel("ymax:"), self.spin_box_max_value]))
         layout.addLayout(create_hbox([QLabel("Time range:"), self.spin_box_time_range, QLabel("s")]))

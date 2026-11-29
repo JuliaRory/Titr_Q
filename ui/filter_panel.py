@@ -33,6 +33,8 @@ class FilterPanel(QFrame):
         self.check_box_highpass = create_check_box(s.do_highpass, text="highpass", parent=self)
         self.spin_box_lower_freq = create_spin_box(0, 100, s.freq_low, parent=self)
         self.spin_box_upper_freq = create_spin_box(0, 5000, s.freq_high, parent=self)
+        self.spin_box_lower_freq.setKeyboardTracking(False)
+        self.spin_box_upper_freq.setKeyboardTracking(False)
 
     def _setup_layout(self):
         
@@ -44,4 +46,3 @@ class FilterPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)  # убираем все внешние отступы
         layout.setSpacing(0)  # убираем промежутки между виджетами
         layout.addStretch()
-    
