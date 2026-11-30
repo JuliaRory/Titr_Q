@@ -2,11 +2,24 @@
   "Fs": 1000,
   "stimuli_settings": {
     "folder": "../data",
-    "filename": "test.hdf",
-    "python_executable": "",
-    "eyes_script": "",
-    "fullamp_script": "",
-    "ampreduction_script": "",
-    "survey_script": ""
+    "filename": "03_survey.hdf",
+    "python_executable": "C:/Program Files/PsychoPy/python.exe",
+    "eyes_script": "R:/projects_TITR_Q/stimuli_psychopy/00_eyes_baseline_lastrun.py",
+    "fullamp_script": "R:/projects_TITR_Q/stimuli_psychopy/01_full_amplitude_15_triplets_lastrun.py",
+    "ampreduction_script": "R:/projects_TITR_Q/stimuli_psychopy/02_reduction_1_cycle_lastrun.py",
+    "survey_script": "R:/projects_TITR_Q/stimuli_psychopy/03_reduction_questionnaire_lastrun.py"
+  },
+  "processing_settings": {
+    "notch_fr": 50,
+    "notch_width": 1,
+    "butter_order": 4,
+    "freq_low": 5,
+    "freq_high": 90,
+    "do_lowpass": true,
+    "do_highpass": true,
+    "do_butter": true,
+    "do_notch": true,
+    "tkeo": true,
+    "extra_samples": 500
   }
 }
