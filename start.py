@@ -25,7 +25,7 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)    
 
     # == Магическое подключениен драйвера для получения потока с данными из резонанса ==  
-    os.environ["RESONANCE_PATH"] = r"R:\Resonance_2026\dist_Qt6\qt\bin"                                                                                      
+    os.environ["RESONANCE_PATH"] = r"R:\resonance_MEGCENTER\bin"                                                                                      
     driver = Driver("TitrQuasi")
 
     dispatcher_data = CallDispatcher()                                         # пустая функция-обработчик
@@ -37,7 +37,7 @@ if __name__ == "__main__":
     # output_stream_stimuli = driver.outputMessageStream("stimuli")         # создание выходного потока данных типа Message
     resonance = ResonanceAppProxy(output_stream)                          # Создаем прокси резонанса
 
-    # driver.loadConfig(r'resonance_settings_stream.json')       # вгрузить настройки с потоком в резонансе
+    driver.loadConfig(r'settings\res_settings.json')       # вгрузить настройки с потоком в резонансе
 
     # == Запуск приложения ==
 

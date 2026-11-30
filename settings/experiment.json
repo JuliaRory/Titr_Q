@@ -5,7 +5,7 @@
   "bat_file": "../drivers/control.bat",
   "stimuli_settings": {
     "folder": "../data",
-    "filename": "03_survey.hdf",
+    "filename": "05_survey.hdf",
     "python_executable": "C:/Program Files/PsychoPy/python.exe",
     "eyes_script": "R:/projects_TITR_Q/stimuli_psychopy/00_eyes_baseline_lastrun.py",
     "fullamp_script": "R:/projects_TITR_Q/stimuli_psychopy/01_full_amplitude_15_triplets_lastrun.py",

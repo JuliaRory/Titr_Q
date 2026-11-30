@@ -5,14 +5,18 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 class Driver:
     def __init__(self, name):
-        
+        self._dll_directories = []
         if platform.system() == "Windows":
-            try:
-                os.add_dll_directory(os.environ['RESONANCE_PATH'])
-            except:
-                pass
-            dll_path = os.path.join(BASE_DIR, "ResonanceForeignDriver.dll")
-            ctypes.windll.kernel32.LoadLibraryA(dll_path.encode('utf-8'))
+            search_paths = [path for path in os.environ.get("RESONANCE_PATH", "").split(os.pathsep) if path]
+            # Use the driver and Resonance.dll from the same installation.
+            library_dir = next((path for path in search_paths
+                                if os.path.isfile(os.path.join(path, "ResonanceForeignDriver.dll"))), BASE_DIR)
+            qt_dir = os.path.join(os.path.dirname(library_dir), "qt", "bin")
+            for directory in dict.fromkeys([library_dir, qt_dir] + search_paths):
+                if os.path.isdir(directory):
+                    # These handles must stay alive while the native driver is in use.
+                    self._dll_directories.append(os.add_dll_directory(directory))
+            dll_path = os.path.join(library_dir, "ResonanceForeignDriver.dll")
             self._lib = ctypes.cdll.LoadLibrary(dll_path)
             
         else:

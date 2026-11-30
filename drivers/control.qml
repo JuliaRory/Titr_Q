@@ -1,6 +1,6 @@
 import QtQuick 2.5
 import Resonance 3.0
-import QtQuick.Controls 1.4
+import QtQuick.Controls
 
 ApplicationWindow {
     Component.onCompleted: ResonanceApp.setServiceName("Resonance-control")

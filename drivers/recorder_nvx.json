@@ -11,7 +11,7 @@
     "serialized": {
       "desiredStream": {
         "connections": [
-          "discover:///?stream=eeg&name=nvx136"
+          "discover:///?stream=eeg&name=NVX136"
         ],
         "metaData": {},
         "name": "eeg"
