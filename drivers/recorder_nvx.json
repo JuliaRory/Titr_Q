@@ -1,0 +1,104 @@
+[
+  {
+    "attributes": {
+      "reconnect": true
+    },
+    "enabled": true,
+    "group": "default",
+    "index": 101,
+    "label": "Stream 1",
+    "name": "stream1",
+    "serialized": {
+      "desiredStream": {
+        "connections": [
+          "discover:///?stream=eeg&name=nvx136"
+        ],
+        "metaData": {},
+        "name": "eeg"
+      },
+      "reconnect": true
+    },
+    "type": "Resonance::Parameters::Stream"
+  },
+  {
+    "attributes": {
+      "maximum": 600,
+      "minimum": 1,
+      "stepSize": 1
+    },
+    "enabled": true,
+    "group": "default",
+    "index": 50,
+    "label": "Flush to disk every [s]",
+    "name": "flushSeconds",
+    "serialized": 2,
+    "type": "Resonance::Parameters::Integer"
+  },
+  {
+    "attributes": null,
+    "enabled": true,
+    "group": "default",
+    "index": 10,
+    "label": "File name",
+    "name": "fileName",
+    "serialized": "record-$$$$.h5",
+    "type": "Resonance::Parameters::String"
+  },
+  {
+    "attributes": null,
+    "enabled": true,
+    "group": "default",
+    "index": 40,
+    "label": "Start rec on launch",
+    "name": "autoStart",
+    "serialized": false,
+    "type": "Resonance::Parameters::Boolean"
+  },
+  {
+    "attributes": {
+      "buttonText": "Note…",
+      "prompt": "Note:"
+    },
+    "enabled": true,
+    "group": "default",
+    "index": 5,
+    "label": "Annotation",
+    "name": "annotate",
+    "serialized": null,
+    "type": "Resonance::Parameters::Action"
+  },
+  {
+    "attributes": null,
+    "enabled": true,
+    "group": "default",
+    "index": 60,
+    "label": "Show status strip",
+    "name": "showStrip",
+    "serialized": true,
+    "type": "Resonance::Parameters::Boolean"
+  },
+  {
+    "attributes": null,
+    "enabled": true,
+    "group": "default",
+    "index": 30,
+    "label": "Show window",
+    "name": "showUi",
+    "serialized": true,
+    "type": "Resonance::Parameters::Boolean"
+  },
+  {
+    "attributes": {
+      "maximum": 64,
+      "minimum": 0,
+      "stepSize": 1
+    },
+    "enabled": true,
+    "group": "default",
+    "index": 20,
+    "label": "Number of streams",
+    "name": "streamsCount",
+    "serialized": 1,
+    "type": "Resonance::Parameters::Integer"
+  }
+]

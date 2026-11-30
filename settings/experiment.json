@@ -1,5 +1,8 @@
 {
   "Fs": 1000,
+  "recorder_service_name": "Recorder",
+  "recorder_bat_file": "../drivers/recorder_nvx.bat",
+  "bat_file": "../drivers/control.bat",
   "stimuli_settings": {
     "folder": "../data",
     "filename": "03_survey.hdf",

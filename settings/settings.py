@@ -76,6 +76,8 @@ class DetectionSettings:
 @dataclass
 class Settings:
     data_source: str = "nvx136"  # "SPEED"
+    recorder_service_name: str = "Recorder"
+    recorder_bat_file: str = "../drivers/recorder_nvx.bat"
     emg_channels_monopolar: List[int] = field(default_factory=lambda: [64, 65])
     emg_channels_bipolar: List[int] = field(default_factory=lambda: [0])
 
@@ -87,7 +89,7 @@ class Settings:
     stimuli_settings: StimuliSettings = field(default_factory=StimuliSettings)
 
     activate_bat: bool = True
-    bat_file: str = r"R:\aaaRESONANCE_2024_10_25\resonance_control.bat"
+    bat_file: str = "../drivers/control.bat"
 
     @classmethod
     def load(cls, path=CONFIG_PATH):
@@ -96,6 +98,8 @@ class Settings:
         if settings._config_path.exists():
             values = json.loads(settings._config_path.read_text(encoding="utf-8-sig"))
             settings.Fs = int(values.get("Fs", settings.Fs))
+            for key in ("recorder_service_name", "recorder_bat_file", "bat_file", "activate_bat"):
+                setattr(settings, key, values.get(key, getattr(settings, key)))
             for section in ("stimuli_settings", "processing_settings"):
                 target = getattr(settings, section)
                 for key, value in values.get(section, {}).items():

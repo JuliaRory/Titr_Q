@@ -23,6 +23,7 @@ from ui.main_window import MainWindow
 from ui.online_graph import OnlineGraph
 from ui.stimuli_control_panel import StimuliControlPanel, STEPS
 from utils.dispatcher import CallDispatcher
+from utils.resonance_control import ResonanceAppProxy
 
 APP = QApplication.instance() or QApplication([])
 
@@ -32,15 +33,22 @@ class Recorder:
         self.commands = []
         self.path = None
         self.write_file = True
+        self.services = []
+        self.events = []
 
     def getService(self, name):
+        self.services.append(name)
         return self
+
+    def sendParameter(self, param, value):
+        self.events.append((param, value))
+        if param == 'fileName':
+            self.path = Path(value)
 
     def sendTransition(self, command, **kwargs):
         self.commands.append((command, kwargs))
-        if command == 'start':
-            self.path = Path(kwargs['filename'])
-        elif command == 'stop' and self.write_file and self.path:
+        self.events.append((command, kwargs))
+        if command == 'stop' and self.write_file and self.path:
             self.path.write_bytes(b'simulated recorded data')
             self.path = None
 
@@ -115,6 +123,55 @@ if os.environ['TITR_STEP'].startswith('survey'):
         self.assertEqual(launches[3]['TITR_STEP'], 'survey1')
         self.assertEqual(Path(launches[0]['TITR_OUTPUT_FOLDER']), records)
         self.assertFalse(self.messages)
+
+    def test_recorder_protocol_and_service(self):
+        self.run_step('eyes')
+        path = self.root / 'records' / '01_op_cl_eyes.hdf'
+        self.assertEqual(self.recorder.services, ['Recorder'])
+        self.assertEqual(self.recorder.events, [
+            ('fileName', str(path)), ('start', {}), ('stop', {})])
+
+    def test_launch_recorder_from_its_directory(self):
+        bat_file = self.root / 'recorder с пробелами.bat'
+        bat_file.write_text('@echo off\n', encoding='utf-8')
+        self.settings.recorder_bat_file = str(bat_file)
+        with patch('ui.stimuli_control_panel.subprocess.Popen') as launch:
+            self.panel.button_recorder.click()
+        self.assertEqual(launch.call_args.args[0], ['cmd.exe', '/c', str(bat_file)])
+        self.assertEqual(launch.call_args.kwargs['cwd'], str(self.root))
+        self.assertEqual(self.recorder.commands, [])
+
+    def test_recorder_commands_in_qml_messages(self):
+        messages = []
+        self.panel._service = ResonanceAppProxy(
+            lambda value: messages.append(json.loads(value))).getService('Recorder')
+        path = self.root / 'record.hdf'
+        self.panel._start_recording(path)
+        self.panel._stop_recording()
+        self.assertEqual(messages[0], {
+            'service': 'Recorder', 'type': 'parameter', 'param': 'fileName', 'value': str(path)})
+        self.assertEqual([item['command'] for item in messages[1:]], ['start', 'stop'])
+        self.assertTrue(all(item['service'] == 'Recorder' for item in messages))
+
+    def test_recorder_settings_load_and_survive_runtime_save(self):
+        values = json.loads(self.config.read_text(encoding='utf-8'))
+        values.update(recorder_service_name='CustomRecorder', recorder_bat_file='recorder.bat',
+                      bat_file='control.bat', activate_bat=False)
+        self.config.write_text(json.dumps(values), encoding='utf-8')
+        settings = Settings.load(self.config)
+        settings.save_runtime()
+        loaded = Settings.load(self.config)
+        self.assertEqual(loaded.recorder_service_name, 'CustomRecorder')
+        self.assertEqual(loaded.resolve_path(loaded.recorder_bat_file), self.root / 'recorder.bat')
+        self.assertEqual(loaded.bat_file, 'control.bat')
+        self.assertFalse(loaded.activate_bat)
+
+    def test_missing_recorder_batch_reports_error(self):
+        self.settings.recorder_bat_file = str(self.root / 'missing.bat')
+        with patch('ui.stimuli_control_panel.subprocess.Popen') as launch:
+            self.panel.button_recorder.click()
+        launch.assert_not_called()
+        self.assertTrue(self.messages)
 
     def test_existing_files_and_gaps_use_largest_global_number(self):
         records = self.root / 'records'

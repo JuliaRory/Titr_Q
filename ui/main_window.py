@@ -1,7 +1,6 @@
 ﻿from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QGroupBox, QMessageBox
 
-import os
 import subprocess
 
 from settings.settings import Settings
@@ -26,7 +25,9 @@ class MainWindow(QWidget):
         self._data_processor = DataProcessor(self.settings)
         if self.settings.activate_bat:
             try:
-                subprocess.Popen([self.settings.bat_file], cwd=os.path.dirname(self.settings.bat_file))
+                bat_file = self.settings.resolve_path(self.settings.bat_file)
+                subprocess.Popen(["cmd.exe", "/c", str(bat_file)], cwd=str(bat_file.parent),
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
             except OSError as exc:
                 print(f"RESONANCE CONTROL HAS NOT BEEN ACTIVATED: {exc}")
 

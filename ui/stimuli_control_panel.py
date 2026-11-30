@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 
@@ -32,7 +33,7 @@ class StimuliControlPanel(QFrame):
         super().__init__(parent)
         self.app_settings = settings
         self.settings = settings.stimuli_settings
-        self._service = resonance.getService(settings.data_source)
+        self._service = resonance.getService(settings.recorder_service_name)
         self._process = None
         self._active_step = None
         self._record_on = False
@@ -76,6 +77,9 @@ class StimuliControlPanel(QFrame):
         layout.addWidget(self.line_edit_filename)
         self.line_edit_folder.textChanged.connect(self._folder_changed)
         self.line_edit_filename.textChanged.connect(self._filename_changed)
+        self.button_recorder = QPushButton("Запустить recorder", self)
+        self.button_recorder.clicked.connect(self._launch_recorder)
+        layout.addWidget(self.button_recorder)
         self.button_nvx_record = QPushButton("Начать запись вручную", self)
         self.button_nvx_record.clicked.connect(self._toggle_manual_recording)
         layout.addWidget(self.button_nvx_record)
@@ -129,6 +133,7 @@ class StimuliControlPanel(QFrame):
         self.line_edit_folder.setEnabled(not busy)
         self.line_edit_filename.setEnabled(not busy)
         self.button_folder.setEnabled(not busy)
+        self.button_recorder.setEnabled(not busy)
         self.button_nvx_record.setEnabled(not busy or (self._record_on and self._process is None))
         self.button_stop.setEnabled(self._process is not None)
         self.busyChanged.emit(busy)
@@ -146,10 +151,25 @@ class StimuliControlPanel(QFrame):
         number = max([0, self._numbers.get(folder, 0), *numbers]) + 1
         return number, folder / f"{number:02d}_{suffix}.hdf"
 
+    def _launch_recorder(self):
+        try:
+            value = self.app_settings.recorder_bat_file.strip()
+            if not value:
+                raise ValueError("Укажите recorder_bat_file в settings/experiment.json.")
+            bat_file = self.app_settings.resolve_path(value)
+            if not bat_file.is_file():
+                raise FileNotFoundError(f"Recorder bat-файл не найден: {bat_file}")
+            subprocess.Popen(["cmd.exe", "/c", str(bat_file)], cwd=str(bat_file.parent),
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+            self.label_status.setText("Recorder запущен. Дождитесь подключения к потоку NVX.")
+        except (OSError, ValueError) as exc:
+            self._show_error(str(exc))
+
     def _start_recording(self, path):
         if path.exists():
             raise FileExistsError(f"Файл уже существует: {path}")
-        self._service.sendTransition('start', stream="eeg", filename=str(path))
+        self._service.sendParameter("fileName", str(path))
+        self._service.sendTransition('start')
         self._record_path = path
         self._record_on = True
         self.button_nvx_record.setText("Закончить запись")
