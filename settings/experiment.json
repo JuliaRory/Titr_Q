@@ -4,6 +4,7 @@
   "recorder_bat_file": "../drivers/recorder_nvx.bat",
   "bat_file": "../drivers/control.bat",
   "stimuli_settings": {
+    "subject_id": "",
     "folder": "../data",
     "filename": "05_survey.hdf",
     "python_executable": "C:/Program Files/PsychoPy/python.exe",

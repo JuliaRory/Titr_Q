@@ -23,7 +23,7 @@ STEPS = [
       for n in range(2, 7)],
     ("survey2", "опросник 2", "survey_script", "survey", False),
 ]
-FILE_PATTERN = re.compile(r"^(\d+)_(?:op_cl_eyes|fullamp|ampreduction|survey)\.hdf$", re.IGNORECASE)
+FILE_PATTERN = re.compile(r"^(\d+)_(?:.+_)?(?:op_cl_eyes|fullamp|ampreduction|survey)\.hdf$", re.IGNORECASE)
 
 
 class StimuliControlPanel(QFrame):
@@ -72,6 +72,11 @@ class StimuliControlPanel(QFrame):
         folder_row.addWidget(self.line_edit_folder)
         folder_row.addWidget(self.button_folder)
         layout.addLayout(folder_row)
+        layout.addWidget(QLabel("Испытуемый", self))
+        self.line_edit_subject = QLineEdit(self.settings.subject_id, self)
+        self.line_edit_subject.setPlaceholderText("ID испытуемого")
+        self.line_edit_subject.textChanged.connect(self._subject_changed)
+        layout.addWidget(self.line_edit_subject)
         layout.addWidget(QLabel("Название файла", self))
         self.line_edit_filename = QLineEdit(self.settings.filename, self)
         layout.addWidget(self.line_edit_filename)
@@ -114,6 +119,11 @@ class StimuliControlPanel(QFrame):
     def _filename_changed(self, value):
         self.settings.filename = value
 
+    def _subject_changed(self, value):
+        self.settings.subject_id = value.strip()
+        for button in self.step_buttons.values():
+            self._set_button_state(button, "idle")
+
     def _choose_folder(self):
         folder = QFileDialog.getExistingDirectory(
             self, "Папка для сохранения файлов", str(self.app_settings.resolve_path(self.settings.folder)))
@@ -131,6 +141,7 @@ class StimuliControlPanel(QFrame):
         for button in self.step_buttons.values():
             button.setEnabled(not busy)
         self.line_edit_folder.setEnabled(not busy)
+        self.line_edit_subject.setEnabled(not busy)
         self.line_edit_filename.setEnabled(not busy)
         self.button_folder.setEnabled(not busy)
         self.button_recorder.setEnabled(not busy)
@@ -146,10 +157,14 @@ class StimuliControlPanel(QFrame):
         return folder
 
     def _next_filename(self, folder, suffix):
+        subject = self.line_edit_subject.text().strip()
+        if subject in ('.', '..') or any(char in '\\/:*?"<>|' or ord(char) < 32 for char in subject):
+            raise ValueError("ID испытуемого содержит недопустимые символы для имени файла.")
         numbers = [int(match.group(1)) for path in folder.iterdir()
                    if path.is_file() and (match := FILE_PATTERN.fullmatch(path.name))]
         number = max([0, self._numbers.get(folder, 0), *numbers]) + 1
-        return number, folder / f"{number:02d}_{suffix}.hdf"
+        subject_prefix = f"{subject}_" if subject else ""
+        return number, folder / f"{number:02d}_{subject_prefix}{suffix}.hdf"
 
     def _launch_recorder(self):
         try:

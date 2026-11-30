@@ -30,6 +30,7 @@ class StimuliSettings:
     feedback_h: int = 460
     filename: str = r"test.hdf"
     folder: str = r"R:\projects_TITR_Q\data\exp"
+    subject_id: str = ""
     stimuli_bat: str = r"R:\projects_TITR_Q\stimuli.bat"
     eyes_script: str = ""
     fullamp_script: str = ""
@@ -136,6 +137,7 @@ class Settings:
         values["processing_settings"] = asdict(self.processing_settings)
         stimuli = values.setdefault("stimuli_settings", {})
         stimuli.update(folder=self.stimuli_settings.folder,
+                       subject_id=self.stimuli_settings.subject_id,
                        filename=self.stimuli_settings.filename)
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".json.tmp")

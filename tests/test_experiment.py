@@ -107,13 +107,14 @@ if os.environ['TITR_STEP'].startswith('survey'):
         self.wait_until(lambda: self.panel._process is None and self.panel._pending_save is None)
 
     def test_all_steps_recording_numbering_and_script_environment(self):
+        self.panel.line_edit_subject.setText('ID')
         self.assertEqual([step[1] for step in STEPS], [
             'откр-закр глаза', 'полная амплитуда', 'уменьшение 1', 'опросник 1',
             'уменьшение 2', 'уменьшение 3', 'уменьшение 4', 'уменьшение 5',
             'уменьшение 6', 'опросник 2'])
         for number, step in enumerate(STEPS, 1):
             self.run_step(step[0])
-            self.assertEqual(self.panel.line_edit_filename.text(), f'{number:02d}_{step[3]}.hdf')
+            self.assertEqual(self.panel.line_edit_filename.text(), f'{number:02d}_ID_{step[3]}.hdf')
             self.assertEqual(self.panel.step_buttons[step[0]].property('stepState'), 'saved')
         self.assertEqual([command for command, _ in self.recorder.commands], ['start', 'stop'] * 8)
         records = self.root / 'records'
@@ -122,7 +123,31 @@ if os.environ['TITR_STEP'].startswith('survey'):
         self.assertEqual(launches[0]['TITR_FS'], '1000')
         self.assertEqual(launches[3]['TITR_STEP'], 'survey1')
         self.assertEqual(Path(launches[0]['TITR_OUTPUT_FOLDER']), records)
+        self.assertEqual(Path(launches[0]['TITR_OUTPUT_FILE']), records / '01_ID_op_cl_eyes.hdf')
         self.assertFalse(self.messages)
+
+    def test_subject_id_numbering_with_old_and_new_files(self):
+        records = self.root / 'records'
+        records.mkdir()
+        for name in ('03_op_cl_eyes.hdf', '09_other_ID_ampreduction.hdf', '07_ID_survey.hdf'):
+            (records / name).write_bytes(b'existing')
+        self.panel.line_edit_subject.setText('  Испытуемый_01  ')
+        self.run_step('eyes')
+        self.assertTrue((records / '10_Испытуемый_01_op_cl_eyes.hdf').is_file())
+        self.panel.line_edit_subject.setText('02AB')
+        self.assertEqual(self.panel.step_buttons['eyes'].property('stepState'), 'idle')
+        self.run_step('fullamp')
+        self.assertTrue((records / '11_02AB_fullamp.hdf').is_file())
+
+    def test_invalid_subject_id_does_not_start_recording(self):
+        for subject in ('../ID', 'ID\\part', 'ID:part', 'ID*', 'ID\npart'):
+            with self.subTest(subject=subject):
+                self.panel.line_edit_subject.setText(subject)
+                self.panel.step_buttons['eyes'].click()
+                self.assertFalse(self.panel._record_on)
+                self.assertIsNone(self.panel._process)
+        self.assertEqual(self.recorder.commands, [])
+        self.assertEqual(len(self.messages), 5)
 
     def test_recorder_protocol_and_service(self):
         self.run_step('eyes')
@@ -232,6 +257,7 @@ if os.environ['TITR_STEP'].startswith('survey'):
         self.panel.step_buttons['fullamp'].click()
         self.assertEqual(len(self.recorder.commands), 1)
         self.assertFalse(self.panel.line_edit_folder.isEnabled())
+        self.assertFalse(self.panel.line_edit_subject.isEnabled())
         self.panel.button_stop.click()
         self.wait_until(lambda: self.panel._process is None)
         self.assertEqual([command for command, _ in self.recorder.commands], ['start', 'stop'])
@@ -290,10 +316,12 @@ if os.environ['TITR_STEP'].startswith('survey'):
 
     def test_runtime_settings_preserve_script_paths(self):
         self.settings.Fs = 2000
+        self.panel.line_edit_subject.setText('03AB')
         self.settings.stimuli_settings.folder = str(self.root / 'changed')
         self.settings.save_runtime()
         loaded = Settings.load(self.config)
         self.assertEqual(loaded.Fs, 2000)
+        self.assertEqual(loaded.stimuli_settings.subject_id, '03AB')
         self.assertEqual(loaded.stimuli_settings.eyes_script, str(self.script))
         self.assertEqual(loaded.stimuli_settings.folder, str(self.root / 'changed'))
 
