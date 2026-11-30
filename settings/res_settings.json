@@ -761,5 +761,21 @@
         },
         "type": "Resonance::Parameters::Stream",
         "visible": true
+    },
+    {
+        "enabled": true,
+        "group": "default",
+        "index": 20,
+        "label": "Recorder availability",
+        "name": "controlStatus",
+        "serialized": {
+            "desiredStream": {
+                "connections": ["discover:///?stream=controlStatus&name=Resonance-control"],
+                "metaData": {},
+                "name": "controlStatus"
+            },
+            "reconnect": true
+        },
+        "type": "Resonance::Parameters::Stream"
     }
 ]

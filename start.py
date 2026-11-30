@@ -36,6 +36,7 @@ if __name__ == "__main__":
     output_stream = driver.outputMessageStream("controlSignal")           # создание выходного потока данных типа Message
     # output_stream_stimuli = driver.outputMessageStream("stimuli")         # создание выходного потока данных типа Message
     resonance = ResonanceAppProxy(output_stream)                          # Создаем прокси резонанса
+    driver.inputMessageStream("controlStatus", resonance.receive_status)
 
     driver.loadConfig(r'settings\res_settings.json')       # вгрузить настройки с потоком в резонансе
 

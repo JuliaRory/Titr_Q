@@ -14,7 +14,7 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
-from PyQt5.QtCore import QProcess
+from PyQt5.QtCore import QProcess, QTimer
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
@@ -35,6 +35,10 @@ class Recorder:
         self.write_file = True
         self.services = []
         self.events = []
+        self.available = True
+
+    def isAvailable(self):
+        return self.available
 
     def getService(self, name):
         self.services.append(name)
@@ -168,8 +172,16 @@ if os.environ['TITR_STEP'].startswith('survey'):
 
     def test_recorder_commands_in_qml_messages(self):
         messages = []
-        self.panel._service = ResonanceAppProxy(
-            lambda value: messages.append(json.loads(value))).getService('Recorder')
+        def send(value):
+            message = json.loads(value)
+            if message['type'] == 'check':
+                QTimer.singleShot(0, lambda: proxy.receive_status(json.dumps({
+                    'type': 'service_status', 'service': message['service'],
+                    'request_id': message['request_id'], 'available': True})))
+            else:
+                messages.append(message)
+        proxy = ResonanceAppProxy(send)
+        self.panel._service = proxy.getService('Recorder')
         path = self.root / 'record.hdf'
         self.panel._start_recording(path)
         self.panel._stop_recording()
@@ -177,6 +189,32 @@ if os.environ['TITR_STEP'].startswith('survey'):
             'service': 'Recorder', 'type': 'parameter', 'param': 'fileName', 'value': str(path)})
         self.assertEqual([item['command'] for item in messages[1:]], ['start', 'stop'])
         self.assertTrue(all(item['service'] == 'Recorder' for item in messages))
+
+    def test_unavailable_recorder_blocks_manual_and_stimulus_recording(self):
+        self.recorder.available = False
+        self.panel.button_nvx_record.click()
+        self.panel.step_buttons['eyes'].click()
+        self.assertEqual(self.recorder.events, [])
+        self.assertFalse(self.panel._record_on)
+        self.assertIsNone(self.panel._process)
+        self.assertFalse((self.root / 'records/launched.jsonl').exists())
+        self.assertEqual(len(self.messages), 2)
+        self.recorder.available = True
+        self.run_step('eyes')
+        self.assertEqual(self.panel.step_buttons['eyes'].property('stepState'), 'saved')
+
+    def test_survey_runs_without_recorder(self):
+        self.recorder.available = False
+        self.run_step('survey1')
+        self.assertEqual(self.recorder.events, [])
+        self.assertEqual(self.panel.step_buttons['survey1'].property('stepState'), 'saved')
+
+    def test_recorder_stopping_does_not_require_availability(self):
+        self.panel.button_nvx_record.click()
+        self.recorder.available = False
+        self.panel.button_nvx_record.click()
+        self.assertFalse(self.panel._record_on)
+        self.assertEqual([command for command, _ in self.recorder.commands], ['start', 'stop'])
 
     def test_recorder_settings_load_and_survive_runtime_save(self):
         values = json.loads(self.config.read_text(encoding='utf-8'))

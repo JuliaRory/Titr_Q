@@ -43,6 +43,7 @@ class StimuliControlPanel(QFrame):
         self._output = ""
         self._cancelled = False
         self._closing = False
+        self._checking_recorder = False
         self.setMinimumWidth(245)
         self.setMaximumWidth(300)
         self.setStyleSheet('''
@@ -183,6 +184,19 @@ class StimuliControlPanel(QFrame):
     def _start_recording(self, path):
         if path.exists():
             raise FileExistsError(f"Файл уже существует: {path}")
+        self._checking_recorder = True
+        self.label_status.setText("Проверка доступности Recorder…")
+        self._set_busy(True)
+        try:
+            available = self._service.isAvailable()
+        finally:
+            self._checking_recorder = False
+            self._set_busy(False)
+        if self._closing:
+            raise RuntimeError("Запуск записи отменён: приложение закрывается.")
+        if not available:
+            raise RuntimeError("Recorder недоступен. Запустите recorder и дождитесь подключения. "
+                               "Если он уже запущен, проверьте управляющий сервис Resonance.")
         self._service.sendParameter("fileName", str(path))
         self._service.sendTransition('start')
         self._record_path = path
@@ -196,7 +210,7 @@ class StimuliControlPanel(QFrame):
             self.button_nvx_record.setText("Начать запись вручную")
 
     def _start_step(self, step):
-        if self._process is not None or self._record_on or self._pending_save:
+        if self._process is not None or self._record_on or self._pending_save or self._checking_recorder:
             return
         key, caption, field, suffix, record = step
         try:
@@ -329,6 +343,8 @@ class StimuliControlPanel(QFrame):
             process.kill()
 
     def _toggle_manual_recording(self):
+        if self._checking_recorder:
+            return
         try:
             if self._record_on:
                 self._stop_recording()
